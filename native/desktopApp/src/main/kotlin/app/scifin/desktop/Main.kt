@@ -45,8 +45,9 @@ private val ICON_LADDER = listOf(16, 24, 32, 48, 64, 128, 256).map { size ->
 
 /**
  * The Windows host. Data lives under %LOCALAPPDATA%\Sci-Fin (a per-user, non-roaming folder --
- * nothing here is meant to travel except through §4.7's backup file). §2.5: the click target
- * minimum is 40px here.
+ * nothing here is meant to travel except through §4.7's backup file). The MSI must never install
+ * to that folder: its uninstall deletes the install folder whole. §2.5: the click target minimum
+ * is 40px here.
  *
  * `--sync-notifications` is the headless mode the two Task Scheduler entries invoke (§11.5): the
  * schedule is re-armed from stored state and the process exits without a window. A normal launch
