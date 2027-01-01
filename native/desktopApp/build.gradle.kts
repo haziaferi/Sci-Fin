@@ -36,13 +36,16 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             packageName = "Sci-Fin"
             // jpackage rejects a 0.x installer version; this is the installer's, not the project's. Raised for every
-            // MSI that is installed anywhere: Windows takes only a higher version as an update.
+            // MSI that is installed anywhere: Windows refuses another build of the same version, and a lower one is
+            // not refused, it replaces the newer.
             packageVersion = "1.0.1"
             windows {
                 // The folder under %LOCALAPPDATA% the app installs to. Never "Sci-Fin", jpackage's default and the
                 // data folder (Main.kt): an uninstall, and so every update, deletes the install folder with all it
                 // holds. One plain name: a nested path fails in WiX.
                 installationPath = "SciFinApp"
+                // on by default: the installer's folder page, where the data folder could be picked again
+                dirChooser = false
                 // Must never change once any build has been installed anywhere.
                 upgradeUuid = "3f0c4a6e-9b7d-4c1e-8a2f-5d6e7f8a9b0c"
                 menuGroup = "Sci-Fin"
