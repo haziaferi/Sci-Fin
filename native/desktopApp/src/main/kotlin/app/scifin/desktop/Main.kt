@@ -43,6 +43,9 @@ private val ICON_LADDER = listOf(16, 24, 32, 48, 64, 128, 256).map { size ->
     ImageIO.read(object {}.javaClass.getResource("/icon/win-$size.png"))
 }
 
+/** Under %LOCALAPPDATA%. */
+internal const val DATA_FOLDER = "Sci-Fin"
+
 /**
  * The Windows host. Data lives under %LOCALAPPDATA%\Sci-Fin (a per-user, non-roaming folder --
  * nothing here is meant to travel except through §4.7's backup file). The MSI must never install
@@ -55,7 +58,7 @@ private val ICON_LADDER = listOf(16, 24, 32, 48, 64, 128, 256).map { size ->
  * packaged launcher has no console, so what a launch did goes to `launch.log` in the data folder.
  */
 fun main(args: Array<String>) {
-    val dataDir = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Sci-Fin").apply { mkdirs() }
+    val dataDir = File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), DATA_FOLDER).apply { mkdirs() }
     val log: (String) -> Unit = { line -> runCatching { File(dataDir, "launch.log").appendText("${LocalDateTime.now().withNano(0)} $line\n") } }
     val exe = ProcessHandle.current().info().command().orElse("Sci-Fin.exe")
     val dbFile = File(dataDir, "scifin.db")

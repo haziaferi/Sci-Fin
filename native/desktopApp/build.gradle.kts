@@ -35,9 +35,8 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Sci-Fin"
-            // jpackage rejects a 0.x installer version; this is the installer's, not the project's. Raised for every
-            // MSI that is installed anywhere: Windows refuses another build of the same version, and a lower one is
-            // not refused, it replaces the newer.
+            // The installer's own version, not the project's. Raised for every MSI that is installed anywhere:
+            // Windows refuses another build of the same version, and a lower one is not refused, it replaces the newer.
             packageVersion = "1.0.1"
             windows {
                 // The folder under %LOCALAPPDATA% the app installs to. Never "Sci-Fin", jpackage's default and the
@@ -56,4 +55,11 @@ compose.desktop {
             }
         }
     }
+}
+
+// for InstallFolderTest; down here because the settings above must be set before they are read
+tasks.withType<Test> {
+    val packaging = compose.desktop.application.nativeDistributions
+    systemProperty("scifin.installFolder", packaging.windows.installationPath ?: packaging.packageName ?: project.name)
+    systemProperty("scifin.dirChooser", packaging.windows.dirChooser)
 }
