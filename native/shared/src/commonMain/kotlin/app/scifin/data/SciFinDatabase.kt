@@ -65,8 +65,10 @@ fun RoomDatabase.Builder<SciFinDatabase>.finishBuilding(driver: SQLiteDriver): S
         // §12: the destructive fallback stays under the migrations: no ordinary route reaches it,
         // the pre-open snapshot holds anything it drops, and without it an unforeseen gap would
         // crash before any window exists (store.start() runs before application {} on the desktop).
+        // It is for forward gaps only: a newer version's store is refused (rule 6).
         .addMigrations(*SCIFIN_MIGRATIONS)
         .fallbackToDestructiveMigration(dropAllTables = true)
+        .addCallback(RefuseDowngrade)
         .build()
 
 /**

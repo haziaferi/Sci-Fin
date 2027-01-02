@@ -10,11 +10,13 @@ import java.io.File
  *
  * §12: the store is snapshotted here, before Room is handed the file,
  * so a migration that goes wrong leaves the previous database intact beside it.
+ * @throws NewerStoreException when a newer version wrote the store; the file is left as it is.
  */
 fun buildSciFinDatabase(dbFile: File, log: (String) -> Unit = {}): SciFinDatabase {
     dbFile.parentFile?.mkdirs()
     // BundledSQLiteDriver deletes nothing, but an unreadable file threw before any window existed (Integrity)
     Integrity.quarantineIfDamaged(dbFile, ::quickCheck, deviceName(), log = log)
+    Snapshot.refuseNewer(dbFile, BundledSQLiteDriver())
     Snapshot.before(dbFile, SCHEMA_VERSION, BundledSQLiteDriver(), deviceName(), log = log)
     return Room.databaseBuilder<SciFinDatabase>(name = dbFile.absolutePath)
         .finishBuilding(BundledSQLiteDriver())

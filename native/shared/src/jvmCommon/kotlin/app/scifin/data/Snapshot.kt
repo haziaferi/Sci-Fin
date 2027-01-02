@@ -2,6 +2,7 @@ package app.scifin.data
 
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.execSQL
+import app.scifin.model.SCHEMA_VERSION
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -31,8 +32,7 @@ object Snapshot {
      * reading 0. The header is therefore **at or behind the truth, never ahead**. Behind is mostly
      * harmless -- it snapshots when it need not, which [nameFor]'s write-once naming bounds -- but
      * it is not harmless in one direction: on a *downgrade*, a header reading the current version
-     * while the log holds a newer one would skip the snapshot, and the destructive fallback would
-     * then drop exactly what this exists to protect.
+     * while the log holds a newer one would pass [refuseNewer], leaving only [RefuseDowngrade].
      *
      * Raw SQLite opens a schema Room would refuse, so this still works in the case that matters.
      * Null means unknown -- absent, unreadable, or not a database -- and [before] treats unknown as
@@ -58,6 +58,15 @@ object Snapshot {
                     ((b[2].toInt() and 0xFF) shl 8) or (b[3].toInt() and 0xFF)
             }
         }.getOrNull()
+    }
+
+    /**
+     * §12 rule 6: throws [NewerStoreException] when a newer version of the app wrote [db]. Runs before [before],
+     * so nothing is written beside a store that is not going to be opened.
+     */
+    fun refuseNewer(db: File, driver: SQLiteDriver) {
+        val stored = storedVersion(db, driver) ?: return
+        if (stored > SCHEMA_VERSION) throw NewerStoreException(stored)
     }
 
     /**

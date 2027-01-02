@@ -1,17 +1,21 @@
 package app.scifin.desktop
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.scifin.app.AppSession
 import app.scifin.app.WindowsCopyPlace
 import app.scifin.data.Integrity
+import app.scifin.data.NewerStoreException
+import app.scifin.data.SciFinDatabase
 import app.scifin.data.buildSciFinDatabase
 import app.scifin.engine.SystemClock
 import app.scifin.engine.newId
@@ -27,6 +31,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import app.scifin.ui.SciFinApp
+import app.scifin.ui.screens.NewerStoreScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,7 +67,17 @@ fun main(args: Array<String>) {
     val log: (String) -> Unit = { line -> runCatching { File(dataDir, "launch.log").appendText("${LocalDateTime.now().withNano(0)} $line\n") } }
     val exe = ProcessHandle.current().info().command().orElse("Sci-Fin.exe")
     val dbFile = File(dataDir, "scifin.db")
-    val db = buildSciFinDatabase(dbFile, log)
+    val db = openStore(dbFile, log)
+    if (db == null) {
+        if ("--sync-notifications" in args) exitProcess(0)
+        val textScale = windowsTextScale()
+        application {
+            Window(onCloseRequest = ::exitApplication, title = "Sci-Fin", state = rememberWindowState(size = openingSize(workArea()))) {
+                Host(textScale) { NewerStoreScreen(targetDp = 40, onClose = ::exitApplication) }
+            }
+        }
+        return
+    }
     val scheduler = notificationScheduler(PlatformContext(exe))
     val session = AppSession(db, scheduler, SystemClock, ::newId, WindowsCopyPlace)
     log("launched as $exe with args [${args.joinToString(" ")}]")
@@ -75,19 +90,14 @@ fun main(args: Array<String>) {
     // one thread: each write is its own launch, and on a pool two keystrokes' writes could take the lock out of order
     val store = AppStore(session, db, CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), AwtFiles, Integrity.notice(dbFile), Integrity.copies(dbFile))
     runBlocking { store.start() }
-    val textScale = parseTextScaleFactor(
-        runCatching {
-            ProcessBuilder("reg", "query", "HKCU\\Software\\Microsoft\\Accessibility", "/v", "TextScaleFactor")
-                .redirectErrorStream(true).start().inputStream.bufferedReader().readText()
-        }.getOrDefault(""),
-    )
+    val textScale = windowsTextScale()
     log("text scale $textScale")
 
     application {
         Window(
             onCloseRequest = ::exitApplication,
             title = "Sci-Fin",
-            state = rememberWindowState(size = openingSize(GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.let { DpSize(it.width.dp, it.height.dp) })),
+            state = rememberWindowState(size = openingSize(workArea())),
             // §3.6: Ctrl+N opens the entry on the last area and target used, as the phone's
             // floating + does; Esc closes any sheet Back closes, without writing
             onKeyEvent = { e ->
@@ -100,10 +110,6 @@ fun main(args: Array<String>) {
                 }
             },
         ) {
-            // The mark (design/icon/sci-fin-icon.svg) as the 16-256px ladder tools/build_icon.py renders,
-            // each small frame with its own thickening. Window(icon=) is left unset on purpose: Compose
-            // would paint one 192px image and Windows would downscale it into a smudge at 16px.
-            LaunchedEffect(Unit) { window.iconImages = ICON_LADDER }
             // §4.7: the permission is re-read whenever the app comes back -- it may have been changed in Windows' settings --
             // and "lock after leaving" counts from the moment the window lost focus (another window, or minimised)
             LaunchedEffect(Unit) {
@@ -112,15 +118,41 @@ fun main(args: Array<String>) {
                     override fun windowLostFocus(e: WindowEvent) = store.appLeft()
                 })
             }
-            // §2.5: Compose Desktop fixes fontScale at 1
-            // (CMP-6391), so the person's Windows text size is applied here, as read at launch.
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, textScale)) {
-                SciFinApp(store, targetDp = 40)
-            }
+            Host(textScale) { SciFinApp(store, targetDp = 40) }
         }
     }
 }
+
+/** The store, or null when a newer version wrote it (§12 rule 6): nothing that needs the store may run then. */
+internal fun openStore(dbFile: File, log: (String) -> Unit): SciFinDatabase? =
+    try {
+        buildSciFinDatabase(dbFile, log)
+    } catch (e: NewerStoreException) {
+        log("store left alone: ${e.message}")
+        null
+    }
+
+/** What every window of ours carries: the icon ladder and the person's text size. */
+@Composable
+private fun FrameWindowScope.Host(textScale: Float, content: @Composable () -> Unit) {
+    // The mark (design/icon/sci-fin-icon.svg) as the 16-256px ladder tools/build_icon.py renders,
+    // each small frame with its own thickening. Window(icon=) is left unset on purpose: Compose
+    // would paint one 192px image and Windows would downscale it into a smudge at 16px.
+    LaunchedEffect(Unit) { window.iconImages = ICON_LADDER }
+    // §2.5: Compose Desktop fixes fontScale at 1
+    // (CMP-6391), so the person's Windows text size is applied here, as read at launch.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, textScale), content = content)
+}
+
+private fun windowsTextScale(): Float = parseTextScaleFactor(
+    runCatching {
+        ProcessBuilder("reg", "query", "HKCU\\Software\\Microsoft\\Accessibility", "/v", "TextScaleFactor")
+            .redirectErrorStream(true).start().inputStream.bufferedReader().readText()
+    }.getOrDefault(""),
+)
+
+private fun workArea(): DpSize = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.let { DpSize(it.width.dp, it.height.dp) }
 
 /**
  * §4.8's opening size: 1100 × 760
