@@ -15,11 +15,13 @@ private const val DB_NAME = "scifin.db"
  *
  * §12: the store is snapshotted before Room is handed the file, in app-private storage (survives
  * an upgrade, not an uninstall or Clear Data); what leaves the device is §4.7's JSON backup, through SAF.
+ * @throws NewerStoreException when a newer version wrote the store; the file is left as it is.
  */
 fun buildSciFinDatabase(context: Context, log: (String) -> Unit = {}): SciFinDatabase {
     val app = context.applicationContext
     // before ANY open through AndroidSQLiteDriver: its default handler deletes a corrupt file (Integrity)
     Integrity.quarantineIfDamaged(app.getDatabasePath(DB_NAME), ::quickCheck, deviceName(), log = log)
+    Snapshot.refuseNewer(app.getDatabasePath(DB_NAME), AndroidSQLiteDriver())
     Snapshot.before(app.getDatabasePath(DB_NAME), SCHEMA_VERSION, AndroidSQLiteDriver(), deviceName(), log = log)
     return Room.databaseBuilder<SciFinDatabase>(context = app, name = DB_NAME)
         .finishBuilding(AndroidSQLiteDriver())

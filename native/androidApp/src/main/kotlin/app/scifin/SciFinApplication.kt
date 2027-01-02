@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.scifin.app.AndroidCopyPlace
 import app.scifin.app.AppSession
+import app.scifin.data.NewerStoreException
 import app.scifin.data.buildSciFinDatabase
 import app.scifin.engine.SystemClock
 import app.scifin.engine.newId
@@ -18,7 +19,8 @@ import java.util.concurrent.TimeUnit
 /**
  * One database, scheduler and session per process, shared by the Activity and the workers: built
  * per Activity, a recreation would open a second Room instance on the same file and re-run §3.9's
- * catch-up. [db] is first read off the main thread ([StoreViewModel]); building it runs §12's checks.
+ * catch-up. [db] is first read off the main thread ([StoreViewModel]); building it runs §12's checks, and
+ * throws [NewerStoreException] each time while a newer version's store is there.
  */
 class SciFinApplication : Application() {
     val scheduler by lazy { AndroidNotificationScheduler(applicationContext) }
@@ -42,7 +44,12 @@ class SciFinApplication : Application() {
 /** Re-arms the whole schedule from state as it stands today, with no Activity alive, and writes §4.7's automatic copy when due. */
 class TopUpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        (applicationContext as SciFinApplication).session.restoreAfterBoot()
+        val session = try {
+            (applicationContext as SciFinApplication).session
+        } catch (_: NewerStoreException) {
+            return Result.success()   // §12 rule 6: nothing to do until the app is updated
+        }
+        session.restoreAfterBoot()
         return Result.success()
     }
 }

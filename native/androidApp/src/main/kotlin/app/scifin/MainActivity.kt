@@ -29,12 +29,14 @@ import android.view.WindowManager
 import android.content.Intent
 import android.provider.DocumentsContract
 import app.scifin.app.CopyFolder
+import app.scifin.data.NewerStoreException
 import app.scifin.data.sciFinDamageNotice
 import app.scifin.i18n.tr
 import app.scifin.data.sciFinLocalCopies
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import app.scifin.ui.SciFinApp
+import app.scifin.ui.screens.NewerStoreScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -61,9 +63,12 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     var pendingSave: CompletableDeferred<Uri?>? = null
     var pendingTree: CompletableDeferred<Uri?>? = null
 
-    /** Built off the main thread: opening the store runs §12's quick_check and snapshot, both whole-file passes. */
-    val store: Deferred<AppStore> = viewModelScope.async {
-        val db = withContext(Dispatchers.IO) { sciFin.db }
+    /**
+     * Built off the main thread: opening the store runs §12's quick_check and snapshot, both whole-file passes.
+     * Null when a newer version wrote the store (§12 rule 6).
+     */
+    val store: Deferred<AppStore?> = viewModelScope.async {
+        val db = try { withContext(Dispatchers.IO) { sciFin.db } } catch (_: NewerStoreException) { return@async null }
         AppStore(sciFin.session, db, viewModelScope, files, sciFinDamageNotice(app), sciFinLocalCopies(app)).also { s -> viewModelScope.launch { s.start() } }
     }
 }
@@ -148,7 +153,10 @@ class MainActivity : ComponentActivity() {
         vm.files.host = files
 
         lifecycleScope.launch {
-            val store: AppStore = vm.store.await()
+            val store: AppStore = vm.store.await() ?: run {
+                setContent { NewerStoreScreen(targetDp = TARGET_DP, onClose = ::finish) }
+                return@launch
+            }
             // Back closes a sheet, then pops a push while there is one; at a tab root the callback is simply off and the
             // system decides. Enabled from state, never switched off inside the handler: Android 12+ backgrounds the
             // root activity rather than finishing it.
@@ -176,7 +184,7 @@ class MainActivity : ComponentActivity() {
     /** §4.7: the permission is re-read whenever the app comes back -- it may have been changed in system settings meanwhile. */
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch { vm.store.await().refreshPermission() }
+        lifecycleScope.launch { vm.store.await()?.refreshPermission() }
     }
 
     /**
@@ -185,11 +193,11 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStart() {
         super.onStart()
-        lifecycleScope.launch { vm.store.await().appReturned() }
+        lifecycleScope.launch { vm.store.await()?.appReturned() }
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) lifecycleScope.launch { vm.store.await().appLeft() }
+        if (!isChangingConfigurations) lifecycleScope.launch { vm.store.await()?.appLeft() }
         super.onStop()
     }
 
